@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Verlofplanner</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#ffffff; --ink:#1f2430; --muted:#6b7280; --line:#e5e7eb;
+    --wet:#22a06b; --wet-soft:#d7f0e3;
+    --bov:#3b82f6; --bov-soft:#dbeafe;
+    --bij:#a855f7; --bij-soft:#ede4fc;
+    --warn:#dc2626; --holiday:#f59e0b; --holiday-soft:#fef3c7;
+    --shadow:0 1px 3px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px 18px 60px}
+  h1{font-size:22px;margin:0 0 2px}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:18px}
+  .layout{display:grid;grid-template-columns:440px 1fr;gap:18px;align-items:start;margin-bottom:18px}
+  .col-left{display:flex;flex-direction:column;gap:18px}
+  @media(max-width:920px){.layout{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px}
+  .card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+  /* toolbar */
+  .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .nav{display:flex;align-items:center;gap:6px}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:8px 12px;transition:.12s}
+  button:hover{background:#f3f4f6}
+  button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+  button.primary:hover{filter:brightness(1.15)}
+  button.icon{padding:8px 11px;font-weight:600}
+  .month-label{font-weight:600;min-width:140px;text-align:center;font-size:15px}
+  .spacer{flex:1}
+  /* calendar */
+  .dow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px}
+  .dow div{text-align:center;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;font-weight:600}
+  .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .cell{min-height:78px;border:1px solid var(--line);border-radius:10px;padding:6px;position:relative;cursor:pointer;background:#fff;display:flex;flex-direction:column;transition:.1s}
+  .cell:hover{border-color:#cbd2dc;box-shadow:var(--shadow)}
+  .cell.out{background:#fafbfc;color:#c2c8d0;cursor:default}
+  .cell.out:hover{border-color:var(--line);box-shadow:none}
+  .cell.weekend{background:#f7f8fa}
+  .cell.today{outline:2px solid var(--ink);outline-offset:-2px}
+  .daynum{font-size:12px;font-weight:600;color:var(--muted)}
+  .cell.weekend .daynum,.cell.holiday .daynum{color:#9aa1ab}
+  .hol-badge{font-size:9.5px;color:#b45309;background:var(--holiday-soft);border-radius:5px;padding:1px 4px;margin-top:3px;line-height:1.25;font-weight:600}
+  .booking{margin-top:auto;border-radius:7px;padding:3px 6px;font-size:11px;font-weight:600;color:#fff;display:flex;justify-content:space-between;gap:4px;align-items:center}
+  .b-wettelijk{background:var(--wet)} .b-bovenwettelijk{background:var(--bov)} .b-bijgekocht{background:var(--bij)}
+  .booking.reserved{color:#374151;background:repeating-linear-gradient(45deg,#fff,#fff 4px,var(--c) 4px,var(--c) 8px);border:1px dashed var(--cc)}
+  .booking .h{opacity:.92;font-weight:700}
+  .res-tag{font-size:9px;font-weight:700;opacity:.85}
+  /* summary pots */
+  .pot{border:1px solid var(--line);border-radius:11px;padding:11px 12px;margin-bottom:10px}
+  .pot .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .pot .name{font-weight:600;display:flex;align-items:center;gap:7px}
+  .dot{width:11px;height:11px;border-radius:50%;flex:none}
+  .dot.wettelijk{background:var(--wet)} .dot.bovenwettelijk{background:var(--bov)} .dot.bijgekocht{background:var(--bij)}
+  .big{font-weight:700;font-size:15px}
+  .bars{font-size:12px;color:var(--muted);display:grid;grid-template-columns:1fr auto;gap:2px 10px}
+  .bars .v{color:var(--ink);font-weight:600;text-align:right}
+  .neg{color:var(--warn)!important}
+  .total-box{background:var(--ink);color:#fff;border-radius:12px;padding:14px;margin-bottom:14px}
+  .total-box .row{display:flex;justify-content:space-between;align-items:baseline;margin:3px 0}
+  .total-box .hero{font-size:30px;font-weight:800;line-height:1}
+  .total-box small{opacity:.7;font-weight:500}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:14px;height:14px;border-radius:4px;display:inline-block}
+  /* modal */
+  .overlay{position:fixed;inset:0;background:rgba(17,24,39,.45);display:none;align-items:center;justify-content:center;padding:16px;z-index:50}
+  .overlay.show{display:flex}
+  .modal{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:420px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+  .modal h3{margin:0 0 4px;font-size:17px}
+  .modal .date{color:var(--muted);font-size:13px;margin-bottom:16px}
+  label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:12px 0 5px}
+  input[type=number],input[type=text],input[type=date],select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:9px;font:inherit;background:#fff}
+  .seg{display:flex;gap:6px}
+  .seg button{flex:1}
+  .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .modal-actions{display:flex;gap:8px;margin-top:18px}
+  .modal-actions .spacer{flex:1}
+  .danger{color:var(--warn);border-color:#f3c4c4}
+  .danger:hover{background:#fde8e8}
+  .hint{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.4}
+  details.settings{margin-top:14px}
+  details.settings summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--muted);list-style:none}
+  details.settings summary::-webkit-details-marker{display:none}
+  details.settings summary:before{content:"⚙ ";}
+  .setgrid{display:grid;grid-template-columns:1fr auto;gap:8px 10px;align-items:center;margin-top:12px}
+  .setgrid input{width:110px}
+  .setgrid label{margin:0}
+  .footnote{font-size:11px;color:var(--muted);margin-top:14px;line-height:1.5}
+  /* month table */
+  .m-thead,.m-row{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;align-items:center;gap:6px}
+  .m-thead{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600;padding:0 10px 7px;border-bottom:1px solid var(--line)}
+  .m-thead span:not(:first-child),.m-row .c{text-align:right}
+  .m-row{padding:9px 10px;border-radius:9px;cursor:pointer;border:1px solid transparent;transition:.1s}
+  .m-row:hover{background:#f5f7f9}
+  .m-row.sel{background:#eef2ff;border-color:#c7d2fe}
+  .m-row.empty{color:#aeb4bd}
+  .m-row .nm{font-weight:600;display:flex;align-items:center;gap:7px}
+  .m-row .chev{color:var(--muted);font-size:12px;transition:.1s}
+  .m-row.sel .chev{transform:translateX(2px);color:#4f46e5}
+  .m-row .c{font-variant-numeric:tabular-nums;font-size:13px}
+  .m-row .c.req{color:var(--wet);font-weight:600}
+  .m-row .c.res{color:#6b7280;font-weight:600}
+  .m-row .c.tot{font-weight:700;color:var(--ink)}
+  .m-row .c.dim{color:#c2c8d0;font-weight:400}
+  .m-foot{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:6px;padding:10px;margin-top:6px;border-top:2px solid var(--line);font-variant-numeric:tabular-nums}
+  .m-foot span:not(:first-child){text-align:right;font-weight:700}
+  .m-foot .lbl{font-weight:600}
+  /* summary 4 */
+  .summary4{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .stat{border:1px solid var(--line);border-radius:11px;padding:11px 12px}
+  .stat .l{font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+  .stat .n{font-size:20px;font-weight:800;margin-top:3px}
+  .stat .d{font-size:11px;color:var(--muted);margin-top:1px}
+  .stat.over{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .stat.over .l,.stat.over .d{color:rgba(255,255,255,.7)}
+  .stat.over.neg .n{color:#fca5a5}
+  /* badges */
+  .badge{font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px}
+  .badge.req{background:#e7f6ee;color:#157347}
+  .badge.res{background:#eef0f2;color:#555;border:1px dashed #b8bec7}
+  /* calendar placeholder */
+  .cal-placeholder{text-align:center;color:var(--muted);padding:60px 20px;font-size:14px;line-height:1.5}
+  /* notice */
+  .notice{margin-bottom:18px}
+  .notice h2{margin-bottom:6px}
+  .notice .sub-n{font-size:12.5px;color:var(--muted);margin-bottom:12px}
+  .req-item{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#fffdf6}
+  .req-item .rng{font-weight:600;flex:1}
+  .req-item .rh{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+  .req-item .rnote{color:var(--muted);font-size:12px}
+  .req-item button{padding:6px 10px;font-size:12px}
+  .ok-note{color:var(--wet);font-weight:600;display:flex;align-items:center;gap:7px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Verlofplanner</h1>
+  <div class="sub">Plan je hele jaar vooruit · reserveer dagen los van wat al in HiBob staat · zie direct de impact op je saldo.</div>
+
+  <div class="toolbar" style="margin-bottom:14px">
+    <div class="nav">
+      <button class="icon" id="yPrev">‹</button>
+      <div class="month-label" id="yearLabel" style="min-width:80px"></div>
+      <button class="icon" id="yNext">›</button>
+    </div>
+    <div class="spacer"></div>
+    <span id="syncStatus" style="font-size:12px;color:var(--muted)"></span>
+    <span id="whoami" style="font-size:12.5px;color:var(--muted)"></span>
+    <button id="logout" style="display:none">Uitloggen</button>
+  </div>
+
+  <div class="layout">
+    <!-- LEFT: month overview (leading) + totals -->
+    <div class="col-left">
+      <div class="card">
+        <h2>Per maand</h2>
+        <div class="m-thead">
+          <span>Maand</span>
+          <span>Ingepland</span>
+          <span>Gereserveerd</span>
+          <span>Totaal</span>
+        </div>
+        <div id="months"></div>
+      </div>
+
+      <div class="card">
+        <h2>Mijn uren <span id="yearTag" style="color:var(--muted);font-weight:500"></span></h2>
+        <div class="summary4" id="summary4"></div>
+        <div id="pots" style="margin-top:14px"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: calendar (verschijnt na klik op maand) -->
+    <div class="card" id="calCard">
+      <div id="calPlaceholder" class="cal-placeholder">
+        <div style="font-size:30px;margin-bottom:8px">📅</div>
+        Klik links op een maand om<br>dagen in te plannen of te reserveren.
+      </div>
+      <div id="calContent" style="display:none">
+        <div class="toolbar">
+          <div class="nav">
+            <button class="icon" id="prev">‹</button>
+            <div class="month-label" id="monthLabel"></div>
+            <button class="icon" id="next">›</button>
+          </div>
+          <div class="spacer"></div>
+          <button class="primary" id="planPeriod">+ Periode plannen</button>
+        </div>
+        <div class="dow"><div>ma</div><div>di</div><div>wo</div><div>do</div><div>vr</div><div>za</div><div>zo</div></div>
+        <div class="grid" id="grid"></div>
+        <div class="legend">
+          <span><i class="sw" style="background:var(--wet)"></i>Wettelijk</span>
+          <span><i class="sw" style="background:var(--bov)"></i>Bovenwettelijk</span>
+          <span><i class="sw" style="background:var(--bij)"></i>Bijgekocht (Alleo)</span>
+          <span><i class="sw" style="background:repeating-linear-gradient(45deg,#fff,#fff 3px,#bbb 3px,#bbb 6px);border:1px dashed #bbb"></i>Gereserveerd</span>
+          <span><i class="sw" style="background:var(--holiday-soft);border:1px solid var(--holiday)"></i>Feestdag</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Nog aan te vragen -->
+  <div class="card notice" id="requestNotice"></div>
+
+  <!-- Settings -->
+  <div class="card">
+    <details class="settings" open>
+      <summary>Instellingen &amp; startsaldi</summary>
+      <div class="setgrid">
+        <label>Uren per werkdag</label><input type="number" id="setHpd" step="0.5" min="1">
+        <label><span class="dot wettelijk" style="display:inline-block"></span> Wettelijk (u)</label><input type="number" id="setWet" step="0.5">
+        <label><span class="dot bovenwettelijk" style="display:inline-block"></span> Bovenwettelijk (u)</label><input type="number" id="setBov" step="0.5">
+        <label><span class="dot bijgekocht" style="display:inline-block"></span> Bijgekocht (u)</label><input type="number" id="setBij" step="0.5">
+      </div>
+      <div class="hint">Vul hier in wat HiBob nú als saldo toont. Boekingen die je plant trekken hiervan af in de volgorde Wettelijk → Bovenwettelijk → Bijgekocht.</div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="primary" id="saveSettings">Instellingen opslaan</button>
+        <button class="danger" id="resetAll">Alles wissen</button>
+      </div>
+      <div style="height:1px;background:var(--line);margin:16px 0"></div>
+      <div style="font-weight:600;font-size:13px;margin-bottom:4px">Back-up</div>
+      <div class="hint" style="margin-top:0">Je planning wordt automatisch in deze browser bewaard. Maak een back-upbestand om hem veilig te stellen of mee te nemen naar een andere computer.</div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="primary" id="exportBtn">⬇ Back-up downloaden</button>
+        <button id="importBtn">⬆ Back-up inladen</button>
+        <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+      </div>
+    </details>
+    <div class="footnote">Gegevens worden lokaal in je browser opgeslagen (niets gaat naar internet). Bewaar dit bestand op een vaste plek en open het steeds vanaf daar, dan blijft je planning bewaard. Voor extra zekerheid: download af en toe een back-up.</div>
+  </div>
+</div>
+
+<!-- Day modal -->
+<div class="overlay" id="dayOverlay">
+  <div class="modal">
+    <h3 id="dayTitle">Dag boeken</h3>
+    <div class="date" id="dayDate"></div>
+    <label>Aantal uren</label>
+    <input type="number" id="dayHours" step="0.5" min="0">
+    <label>Verlofsoort</label>
+    <select id="dayPot">
+      <option value="wettelijk">Wettelijke vakantie</option>
+      <option value="bovenwettelijk">Bovenwettelijke vakantie</option>
+      <option value="bijgekocht">Bijgekochte dagen (Alleo)</option>
+    </select>
+    <div class="hint" id="dayPotHint"></div>
+    <label>Status</label>
+    <div class="seg" id="daySeg">
+      <button data-s="requested" class="on">Aangevraagd</button>
+      <button data-s="reserved">Gereserveerd</button>
+    </div>
+    <div class="hint" id="daySegHint"></div>
+    <label>Notitie (optioneel)</label>
+    <input type="text" id="dayNote" placeholder="bijv. weekendje weg">
+    <div class="modal-actions">
+      <button class="danger" id="dayDelete">Verwijderen</button>
+      <div class="spacer"></div>
+      <button id="dayCancel">Annuleren</button>
+      <button class="primary" id="daySave">Opslaan</button>
+    </div>
+  </div>
+</div>
+
+<!-- Period modal -->
+<div class="overlay" id="periodOverlay">
+  <div class="modal">
+    <h3>Periode plannen</h3>
+    <div class="date">Weekends en NL-feestdagen worden automatisch overgeslagen.</div>
+    <label>Van</label><input type="date" id="pFrom">
+    <label>Tot en met</label><input type="date" id="pTo">
+    <label>Uren per dag</label><input type="number" id="pHours" step="0.5" min="0">
+    <label>Verlofsoort</label>
+    <select id="pPot">
+      <option value="wettelijk">Wettelijke vakantie</option>
+      <option value="bovenwettelijk">Bovenwettelijke vakantie</option>
+      <option value="bijgekocht">Bijgekochte dagen (Alleo)</option>
+    </select>
+    <label>Status</label>
+    <div class="seg" id="pSeg">
+      <button data-s="reserved" class="on">Gereserveerd</button>
+      <button data-s="requested">Aangevraagd</button>
+    </div>
+    <div class="hint" id="pPreview"></div>
+    <div class="modal-actions">
+      <div class="spacer"></div>
+      <button id="pCancel">Annuleren</button>
+      <button class="primary" id="pSave">Inplannen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Supabase config (eenmalig) -->
+<div class="overlay" id="cfgOverlay">
+  <div class="modal">
+    <h3>Eenmalige instelling</h3>
+    <div class="date">Vul je Supabase-gegevens in. Je vindt ze in Supabase onder <b>Project Settings → API</b>.</div>
+    <label>Project URL</label>
+    <input type="text" id="cfgUrl" placeholder="https://xxxxxxxx.supabase.co">
+    <label>Anon public key</label>
+    <input type="text" id="cfgKey" placeholder="eyJhbGciOi...">
+    <div class="hint">Deze gegevens worden alleen in deze browser bewaard. De anon-key is bedoeld om publiek te zijn; je data is beveiligd via login + Row Level Security.</div>
+    <div class="modal-actions"><div class="spacer"></div><button class="primary" id="cfgSave">Opslaan</button></div>
+  </div>
+</div>
+
+<!-- Login -->
+<div class="overlay" id="authOverlay">
+  <div class="modal">
+    <h3>Inloggen</h3>
+    <div class="date">Je ontvangt een inloglink per e-mail — geen wachtwoord nodig.</div>
+    <label>E-mailadres</label>
+    <input type="email" id="authEmail" placeholder="jij@bedrijf.nl">
+    <div class="modal-actions"><div class="spacer"></div><button class="primary" id="authSend">Stuur inloglink</button></div>
+    <div class="hint" id="authHint"></div>
+    <div class="hint" style="margin-top:14px"><a href="#" id="cfgReset" style="color:var(--muted)">Supabase-gegevens wijzigen</a></div>
+  </div>
+</div>
+
+<script>
+const POTS=[{k:'wettelijk',n:'Wettelijk'},{k:'bovenwettelijk',n:'Bovenwettelijk'},{k:'bijgekocht',n:'Bijgekocht (Alleo)'}];
+const ORDER=['wettelijk','bovenwettelijk','bijgekocht'];
+const MONTHS=['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december'];
+const STORE='verlofPlannerData_v1';
+
+const DEFAULT={
+  settings:{hoursPerDay:8, balances:{wettelijk:45.5, bovenwettelijk:50.5, bijgekocht:16}},
+  bookings:{} // 'YYYY-MM-DD' -> {hours, status:'requested'|'reserved', note}
+};
+let data=load();
+let view=new Date(); view.setDate(1);
+// start on a sensible month: if today before 2026 show current; keep current month/year
+let modalKey=null, daySeg='requested', pSeg='reserved';
+let calVisible=false;
+
+function load(){try{const d=JSON.parse(localStorage.getItem(STORE));if(d&&d.settings&&d.bookings)return d;}catch(e){}return JSON.parse(JSON.stringify(DEFAULT));}
+function save(){localStorage.setItem(STORE,JSON.stringify(data));schedulePush();}
+function fmt(n){const r=Math.round(n*100)/100;return (Number.isInteger(r)?r:r.toFixed(2).replace(/0$/,'')).toString().replace('.',',');}
+function pad(n){return String(n).padStart(2,'0');}
+function keyOf(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+
+// ---- Dutch holidays (computed) ----
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return new Date(y,mo-1,da);}
+function addDays(dt,n){const r=new Date(dt);r.setDate(r.getDate()+n);return r;}
+function holidays(y){
+  const E=easter(y);const h={};
+  const set=(d,name)=>{h[keyOf(d)]=name;};
+  set(new Date(y,0,1),'Nieuwjaarsdag');
+  set(addDays(E,-2),'Goede Vrijdag');
+  set(E,'Eerste Paasdag');
+  set(addDays(E,1),'Tweede Paasdag');
+  let kd=new Date(y,3,27); if(kd.getDay()===0)kd=new Date(y,3,26); set(kd,'Koningsdag');
+  set(new Date(y,4,5),'Bevrijdingsdag');
+  set(addDays(E,39),'Hemelvaartsdag');
+  set(addDays(E,49),'Eerste Pinksterdag');
+  set(addDays(E,50),'Tweede Pinksterdag');
+  set(new Date(y,11,25),'Eerste Kerstdag');
+  set(new Date(y,11,26),'Tweede Kerstdag');
+  return h;
+}
+const holCache={};
+function holsFor(y){return holCache[y]||(holCache[y]=holidays(y));}
+function isHoliday(d){return !!holsFor(d.getFullYear())[keyOf(d)];}
+function isWeekend(d){const x=d.getDay();return x===0||x===6;}
+function isWorkday(d){return !isWeekend(d)&&!isHoliday(d);}
+
+// ---- totals: elke boeking telt op de zelf gekozen verlofsoort ----
+function potIndex(p){const i=ORDER.indexOf(p);return i<0?0:i;}
+function totalsFor(year){
+  const caps=ORDER.map(k=>data.settings.balances[k]||0);
+  const reqUsed=[0,0,0], resUsed=[0,0,0];
+  let req=0,res=0;
+  for(const [k,b] of Object.entries(data.bookings)){
+    if(parseInt(k.slice(0,4),10)!==year)continue;
+    const i=potIndex(b.pot||'wettelijk');
+    if(b.status==='reserved'){resUsed[i]+=b.hours;res+=b.hours;}
+    else{reqUsed[i]+=b.hours;req+=b.hours;}
+  }
+  const remAfterReq=caps.map((c,i)=>c-reqUsed[i]);
+  const remAfterAll=caps.map((c,i)=>c-reqUsed[i]-resUsed[i]);
+  return {caps,req,res,reqUsed,resUsed,remAfterReq,remAfterAll};
+}
+// suggereer de eerste pot met saldo over (volgorde wettelijk eerst), als default
+function suggestPot(year){
+  const t=totalsFor(year);
+  for(let i=0;i<ORDER.length;i++){if(t.remAfterAll[i]>1e-9)return ORDER[i];}
+  return 'wettelijk';
+}
+
+// ---- render uren-overzicht (Ingepland / Gereserveerd / Totaal / Over) ----
+function renderOverview(){
+  const y=view.getFullYear();
+  document.getElementById('yearTag').textContent='· '+y;
+  const t=totalsFor(y);
+  const hpd=data.settings.hoursPerDay||8;
+  const ingepland=t.req, gereserveerd=t.res, totaal=t.req+t.res;
+  const totStart=t.caps.reduce((a,b)=>a+b,0);
+  const over=t.remAfterAll.reduce((a,b)=>a+b,0);
+  const negO=over<-1e-9;
+  document.getElementById('summary4').innerHTML=`
+    <div class="stat"><div class="l">Ingepland</div><div class="n" style="color:var(--wet)">${fmt(ingepland)} u</div><div class="d">${fmt(ingepland/hpd)} dagen · aangevraagd</div></div>
+    <div class="stat"><div class="l">Gereserveerd</div><div class="n" style="color:#6b7280">${fmt(gereserveerd)} u</div><div class="d">${fmt(gereserveerd/hpd)} dagen · nog niet aangevr.</div></div>
+    <div class="stat"><div class="l">Totaal gepland</div><div class="n">${fmt(totaal)} u</div><div class="d">${fmt(totaal/hpd)} dagen</div></div>
+    <div class="stat over ${negO?'neg':''}"><div class="l">Over</div><div class="n">${fmt(over/hpd)} d</div><div class="d">${fmt(over)} u · van ${fmt(totStart)} u (${fmt(totStart/hpd)} d)</div></div>`;
+  const pots=document.getElementById('pots');pots.innerHTML='';
+  POTS.forEach((p,i)=>{
+    const negA=t.remAfterAll[i]<-1e-9;
+    pots.insertAdjacentHTML('beforeend',`
+      <div class="pot">
+        <div class="top">
+          <span class="name"><span class="dot ${p.k}"></span>${p.n}</span>
+          <span class="big ${negA?'neg':''}">${fmt(t.remAfterAll[i])} u · ${fmt(t.remAfterAll[i]/hpd)} d</span>
+        </div>
+        <div class="bars">
+          <span>Startsaldo (HiBob)</span><span class="v">${fmt(t.caps[i])} u</span>
+          <span>− aangevraagd</span><span class="v">${fmt(t.reqUsed[i])} u</span>
+          <span>− gereserveerd</span><span class="v">${fmt(t.resUsed[i])} u</span>
+        </div>
+      </div>`);
+  });
+}
+
+// ---- render per-month table (leidend) ----
+function monthSums(y,m){
+  let req=0,res=0;
+  for(const [k,b] of Object.entries(data.bookings)){
+    if(parseInt(k.slice(0,4),10)===y&&parseInt(k.slice(5,7),10)-1===m){
+      if(b.status==='reserved')res+=b.hours;else req+=b.hours;
+    }
+  }
+  return {req,res,tot:req+res};
+}
+function renderMonths(){
+  const y=view.getFullYear();const hpd=data.settings.hoursPerDay||8;
+  const box=document.getElementById('months');box.innerHTML='';
+  let tReq=0,tRes=0;
+  for(let m=0;m<12;m++){
+    const {req,res,tot}=monthSums(y,m);tReq+=req;tRes+=res;
+    const sel=calVisible&&view.getMonth()===m;
+    box.insertAdjacentHTML('beforeend',`
+      <div class="m-row ${tot===0?'empty':''} ${sel?'sel':''}" data-m="${m}">
+        <span class="nm"><span class="chev">›</span>${MONTHS[m].replace(/^./,c=>c.toUpperCase())}</span>
+        <span class="c ${req>0?'req':'dim'}">${req>0?fmt(req)+' u':'–'}</span>
+        <span class="c ${res>0?'res':'dim'}">${res>0?fmt(res)+' u':'–'}</span>
+        <span class="c ${tot>0?'tot':'dim'}">${tot>0?fmt(tot)+' u':'–'}</span>
+      </div>`);
+  }
+  const tTot=tReq+tRes;
+  box.insertAdjacentHTML('beforeend',`
+    <div class="m-foot">
+      <span class="lbl">Heel ${y}</span>
+      <span style="color:var(--wet)">${fmt(tReq)} u</span>
+      <span style="color:#6b7280">${fmt(tRes)} u</span>
+      <span>${fmt(tTot)} u</span>
+    </div>`);
+  box.querySelectorAll('.m-row').forEach(r=>r.onclick=()=>selectMonth(parseInt(r.dataset.m,10)));
+}
+
+function selectMonth(m){
+  view.setMonth(m);
+  calVisible=true;
+  document.getElementById('calPlaceholder').style.display='none';
+  document.getElementById('calContent').style.display='block';
+  renderAll();
+  if(window.innerWidth<=920)document.getElementById('calCard').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+// ---- nog aan te vragen bij werk ----
+function groupRanges(keys){
+  const sorted=[...keys].sort();const groups=[];let cur=null;
+  for(const k of sorted){
+    if(!cur){cur=[k];continue;}
+    let d=addDays(new Date(cur[cur.length-1]+'T00:00'),1);const end=new Date(k+'T00:00');let onlyNon=true;
+    while(d<end){if(isWorkday(d)){onlyNon=false;break;}d=addDays(d,1);}
+    if(onlyNon)cur.push(k);else{groups.push(cur);cur=[k];}
+  }
+  if(cur)groups.push(cur);return groups;
+}
+function renderNotice(){
+  const y=view.getFullYear();const el=document.getElementById('requestNotice');
+  const res=Object.entries(data.bookings).filter(([k,b])=>parseInt(k.slice(0,4),10)===y&&b.status==='reserved');
+  let html=`<h2>Nog aan te vragen bij je werk <span style="color:var(--muted);font-weight:500">· ${y}</span></h2>`;
+  if(!res.length){el.innerHTML=html+`<div class="ok-note">✓ Niks open — alle geplande dagen in ${y} zijn aangevraagd.</div>`;return;}
+  html+=`<div class="sub-n">Deze dagen heb je <b>gereserveerd</b> maar nog niet aangevraagd in HiBob. Dien ze daar in en vink ze hier af zodra dat is gebeurd.</div>`;
+  const groups=groupRanges(res.map(([k])=>k));
+  const fdate=k=>new Date(k+'T00:00').toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short'});
+  groups.forEach(g=>{
+    const first=g[0],last=g[g.length-1];
+    const hrs=g.reduce((a,k)=>a+data.bookings[k].hours,0);
+    const notes=[...new Set(g.map(k=>data.bookings[k].note).filter(Boolean))].join(', ');
+    const label=first===last?fdate(first):fdate(first)+' – '+fdate(last);
+    const ndays=g.length;
+    html+=`<div class="req-item">
+      <span class="rng">${label}</span>
+      <span class="rh">${ndays} ${ndays===1?'dag':'dagen'} · ${fmt(hrs)} u</span>
+      ${notes?`<span class="rnote">${notes}</span>`:''}
+      <button data-keys="${g.join(',')}">✓ Aangevraagd</button>
+    </div>`;
+  });
+  el.innerHTML=html;
+  el.querySelectorAll('.req-item button').forEach(btn=>btn.onclick=()=>{
+    btn.dataset.keys.split(',').forEach(k=>{if(data.bookings[k])data.bookings[k].status='requested';});
+    save();renderAll();
+  });
+}
+
+// ---- render calendar ----
+function renderCalendar(){
+  const y=view.getFullYear(),m=view.getMonth();
+  document.getElementById('monthLabel').textContent=MONTHS[m].replace(/^./,c=>c.toUpperCase())+' '+y;
+  const grid=document.getElementById('grid');grid.innerHTML='';
+  const first=new Date(y,m,1);
+  let start=(first.getDay()+6)%7; // monday=0
+  const startDate=new Date(y,m,1-start);
+  const todayKey=keyOf(new Date());
+  const hols=holsFor(y);
+  for(let i=0;i<42;i++){
+    const d=new Date(startDate);d.setDate(startDate.getDate()+i);
+    const inMonth=d.getMonth()===m;
+    const k=keyOf(d);
+    const we=isWeekend(d);
+    const holName=holsFor(d.getFullYear())[k];
+    const cell=document.createElement('div');
+    cell.className='cell'+(inMonth?'':' out')+(we?' weekend':'')+(holName?' holiday':'')+(k===todayKey?' today':'');
+    let html=`<div class="daynum">${d.getDate()}</div>`;
+    if(holName&&inMonth)html+=`<div class="hol-badge">${holName}</div>`;
+    const b=data.bookings[k];
+    if(b&&inMonth){
+      const pot=potForDate(k);
+      const cssvar={wettelijk:'var(--wet-soft)',bovenwettelijk:'var(--bov-soft)',bijgekocht:'var(--bij-soft)'}[pot];
+      const ccvar={wettelijk:'var(--wet)',bovenwettelijk:'var(--bov)',bijgekocht:'var(--bij)'}[pot];
+      if(b.status==='reserved'){
+        html+=`<div class="booking reserved" style="--c:${cssvar};--cc:${ccvar}"><span class="res-tag">RES</span><span class="h">${fmt(b.hours)}u</span></div>`;
+      }else{
+        html+=`<div class="booking b-${pot}"><span style="font-size:9px;opacity:.85">✓</span><span class="h">${fmt(b.hours)}u</span></div>`;
+      }
+    }
+    cell.innerHTML=html;
+    if(inMonth){cell.onclick=()=>openDay(k,d);}
+    grid.appendChild(cell);
+  }
+}
+
+// de pot die je zelf voor die dag koos (kleur in de kalender)
+function potForDate(k){const b=data.bookings[k];return (b&&b.pot)||'wettelijk';}
+
+// ---- day modal ----
+function openDay(k,d){
+  modalKey=k;
+  const we=isWeekend(d),hol=holsFor(d.getFullYear())[k];
+  document.getElementById('dayTitle').textContent=data.bookings[k]?'Dag bewerken':'Dag boeken';
+  document.getElementById('dayDate').textContent=d.toLocaleDateString('nl-NL',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+(hol?' · '+hol:we?' · weekend':'');
+  const b=data.bookings[k];
+  document.getElementById('dayHours').value=b?b.hours:(data.settings.hoursPerDay||8);
+  daySeg=b?b.status:'requested';
+  document.getElementById('dayPot').value=(b&&b.pot)||suggestPot(view.getFullYear());
+  document.getElementById('dayNote').value=b?(b.note||''):'';
+  setSeg('daySeg',daySeg);updateDayHint();updatePotHint();
+  document.getElementById('dayDelete').style.display=b?'inline-block':'none';
+  if((we||hol))document.getElementById('daySegHint').textContent='Let op: dit is een '+(hol?'feestdag':'weekenddag')+' — meestal hoef je hier geen verlof voor te boeken.';
+  document.getElementById('dayOverlay').classList.add('show');
+}
+function updateDayHint(){
+  const el=document.getElementById('daySegHint');
+  if(el.textContent.startsWith('Let op'))return;
+  el.textContent=daySeg==='reserved'?'Gereserveerd: telt mee in je overzicht, maar nog niet als opgenomen in HiBob.':'Aangevraagd: ingediend in HiBob en afgeschreven van je saldo.';
+}
+function updatePotHint(){
+  const pot=document.getElementById('dayPot').value;
+  const t=totalsFor(view.getFullYear());const i=potIndex(pot);const hpd=data.settings.hoursPerDay||8;
+  document.getElementById('dayPotHint').textContent=`Saldo ${POTS[i].n}: ${fmt(t.remAfterAll[i])} u (${fmt(t.remAfterAll[i]/hpd)} d) over na huidige planning.`;
+}
+function setSeg(id,val){document.querySelectorAll('#'+id+' button').forEach(btn=>btn.classList.toggle('on',btn.dataset.s===val));}
+
+document.getElementById('dayPot').addEventListener('change',updatePotHint);
+document.querySelectorAll('#daySeg button').forEach(btn=>btn.onclick=()=>{daySeg=btn.dataset.s;setSeg('daySeg',daySeg);document.getElementById('daySegHint').textContent='';updateDayHint();});
+document.getElementById('daySave').onclick=()=>{
+  const h=parseFloat(document.getElementById('dayHours').value);
+  if(!(h>0)){alert('Vul een aantal uren groter dan 0 in.');return;}
+  data.bookings[modalKey]={hours:h,status:daySeg,pot:document.getElementById('dayPot').value,note:document.getElementById('dayNote').value.trim()};
+  save();closeAll();renderAll();
+};
+document.getElementById('dayDelete').onclick=()=>{delete data.bookings[modalKey];save();closeAll();renderAll();};
+document.getElementById('dayCancel').onclick=closeAll;
+
+// ---- period modal ----
+document.getElementById('planPeriod').onclick=()=>{
+  const y=view.getFullYear(),m=view.getMonth();
+  const f=new Date(y,m,1),l=new Date(y,m+1,0);
+  document.getElementById('pFrom').value=keyOf(f);
+  document.getElementById('pTo').value=keyOf(l);
+  document.getElementById('pHours').value=data.settings.hoursPerDay||8;
+  document.getElementById('pPot').value=suggestPot(y);
+  pSeg='reserved';setSeg('pSeg',pSeg);updatePreview();
+  document.getElementById('periodOverlay').classList.add('show');
+};
+document.querySelectorAll('#pSeg button').forEach(btn=>btn.onclick=()=>{pSeg=btn.dataset.s;setSeg('pSeg',pSeg);updatePreview();});
+['pFrom','pTo','pHours'].forEach(id=>document.getElementById(id).addEventListener('input',updatePreview));
+function periodDays(){
+  const f=document.getElementById('pFrom').value,t=document.getElementById('pTo').value;
+  if(!f||!t)return[];
+  let d=new Date(f+'T00:00'),end=new Date(t+'T00:00'),out=[];
+  while(d<=end){if(isWorkday(d))out.push(keyOf(d));d=addDays(d,1);}
+  return out;
+}
+function updatePreview(){
+  const days=periodDays();const h=parseFloat(document.getElementById('pHours').value)||0;
+  const hpd=data.settings.hoursPerDay||8;
+  document.getElementById('pPreview').textContent=days.length?`${days.length} werkdagen × ${fmt(h)} u = ${fmt(days.length*h)} u (${fmt(days.length*h/hpd)} verlofdagen). Weekends/feestdagen al overgeslagen.`:'Kies een geldige periode.';
+}
+document.getElementById('pSave').onclick=()=>{
+  const days=periodDays(),h=parseFloat(document.getElementById('pHours').value);
+  if(!days.length){alert('Geen werkdagen in deze periode.');return;}
+  if(!(h>0)){alert('Vul uren per dag in.');return;}
+  const pot=document.getElementById('pPot').value;
+  days.forEach(k=>data.bookings[k]={hours:h,status:pSeg,pot:pot,note:(data.bookings[k]&&data.bookings[k].note)||''});
+  save();closeAll();renderAll();
+};
+document.getElementById('pCancel').onclick=closeAll;
+
+function closeAll(){document.querySelectorAll('.overlay').forEach(o=>o.classList.remove('show'));}
+document.querySelectorAll('.overlay').forEach(o=>o.onclick=e=>{if(e.target===o)closeAll();});
+
+// ---- nav ----
+document.getElementById('prev').onclick=()=>{view.setMonth(view.getMonth()-1);renderAll();};
+document.getElementById('next').onclick=()=>{view.setMonth(view.getMonth()+1);renderAll();};
+document.getElementById('yPrev').onclick=()=>{view.setFullYear(view.getFullYear()-1);renderAll();};
+document.getElementById('yNext').onclick=()=>{view.setFullYear(view.getFullYear()+1);renderAll();};
+
+// ---- settings ----
+function fillSettings(){
+  document.getElementById('setHpd').value=data.settings.hoursPerDay;
+  document.getElementById('setWet').value=data.settings.balances.wettelijk;
+  document.getElementById('setBov').value=data.settings.balances.bovenwettelijk;
+  document.getElementById('setBij').value=data.settings.balances.bijgekocht;
+}
+document.getElementById('saveSettings').onclick=()=>{
+  data.settings.hoursPerDay=parseFloat(document.getElementById('setHpd').value)||8;
+  data.settings.balances.wettelijk=parseFloat(document.getElementById('setWet').value)||0;
+  data.settings.balances.bovenwettelijk=parseFloat(document.getElementById('setBov').value)||0;
+  data.settings.balances.bijgekocht=parseFloat(document.getElementById('setBij').value)||0;
+  save();renderAll();
+  const b=document.getElementById('saveSettings');b.textContent='Opgeslagen ✓';setTimeout(()=>b.textContent='Opslaan',1200);
+};
+document.getElementById('resetAll').onclick=()=>{if(confirm('Alle boekingen en instellingen wissen?')){data=JSON.parse(JSON.stringify(DEFAULT));save();fillSettings();renderAll();}};
+
+// ---- back-up: export / import ----
+document.getElementById('exportBtn').onclick=()=>{
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  a.href=url;a.download='verlofplanner-backup-'+keyOf(new Date())+'.json';
+  document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+};
+document.getElementById('importBtn').onclick=()=>document.getElementById('importFile').click();
+document.getElementById('importFile').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  const r=new FileReader();
+  r.onload=ev=>{
+    try{
+      const d=JSON.parse(ev.target.result);
+      if(!d||!d.settings||!d.bookings)throw new Error('ongeldig');
+      if(!confirm('Back-up inladen? Je huidige planning in deze browser wordt vervangen.'))return;
+      data=d;save();fillSettings();renderAll();
+      alert('Back-up ingeladen ✓');
+    }catch(err){alert('Dit is geen geldig back-upbestand van de Verlofplanner.');}
+    document.getElementById('importFile').value='';
+  };
+  r.readAsText(file);
+};
+
+function renderAll(){
+  document.getElementById('yearLabel').textContent=view.getFullYear();
+  if(calVisible)renderCalendar();
+  renderOverview();renderMonths();renderNotice();fillSettings();
+}
+
+/* ============================================================
+   Supabase: login (magic link) + cloud-opslag per gebruiker
+   ============================================================ */
+// Optioneel hier vast invullen; anders vraagt de app er eenmalig naar.
+const SB_URL='';
+const SB_KEY='';
+let supa=null, user=null, pushTimer=null;
+
+function setSync(txt){document.getElementById('syncStatus').textContent=txt;}
+function showOverlay(id){document.querySelectorAll('.overlay').forEach(o=>o.classList.remove('show'));if(id)document.getElementById(id).classList.add('show');}
+function sbConfig(){return {url:(localStorage.getItem('sbUrl')||SB_URL).trim(), key:(localStorage.getItem('sbKey')||SB_KEY).trim()};}
+
+function initSupa(){
+  const c=sbConfig();
+  if(!c.url||!c.key)return false;
+  try{supa=window.supabase.createClient(c.url,c.key);return true;}catch(e){return false;}
+}
+
+async function pushRemote(){
+  if(!supa||!user)return;
+  setSync('Opslaan…');
+  const {error}=await supa.from('planner_state').upsert({user_id:user.id,data:data,updated_at:new Date().toISOString()});
+  setSync(error?'⚠ niet opgeslagen':'✓ opgeslagen in cloud');
+}
+function schedulePush(){if(!supa||!user)return;clearTimeout(pushTimer);pushTimer=setTimeout(pushRemote,700);}
+
+async function fetchRemote(){
+  setSync('Laden…');
+  const {data:row,error}=await supa.from('planner_state').select('data').eq('user_id',user.id).maybeSingle();
+  if(error){setSync('⚠ kon niet laden');return;}
+  if(row&&row.data&&row.data.settings&&row.data.bookings){
+    data=row.data;localStorage.setItem(STORE,JSON.stringify(data));
+    setSync('✓ gesynchroniseerd');
+  }else{
+    // nog niets in de cloud: zet de huidige (lokale) planning als startpunt
+    await pushRemote();
+  }
+}
+
+function showApp(){
+  showOverlay(null);
+  document.getElementById('whoami').textContent=user?user.email:'';
+  document.getElementById('logout').style.display=user?'inline-block':'none';
+  renderAll();
+}
+
+async function boot(){
+  renderAll(); // toon vast iets met lokale cache
+  if(!window.supabase||!initSupa()){showOverlay('cfgOverlay');return;}
+  supa.auth.onAuthStateChange((_e,session)=>{
+    if(session&&session.user){user=session.user;fetchRemote().then(showApp);}
+  });
+  const {data:{session}}=await supa.auth.getSession();
+  if(session&&session.user){user=session.user;await fetchRemote();showApp();}
+  else{showOverlay('authOverlay');}
+}
+
+// config opslaan
+document.getElementById('cfgSave').onclick=()=>{
+  const url=document.getElementById('cfgUrl').value.trim(), key=document.getElementById('cfgKey').value.trim();
+  if(!url||!key){alert('Vul beide velden in.');return;}
+  localStorage.setItem('sbUrl',url);localStorage.setItem('sbKey',key);
+  showOverlay(null);boot();
+};
+document.getElementById('cfgReset').onclick=e=>{e.preventDefault();
+  document.getElementById('cfgUrl').value=sbConfig().url;document.getElementById('cfgKey').value=sbConfig().key;
+  showOverlay('cfgOverlay');
+};
+// inloglink versturen
+document.getElementById('authSend').onclick=async()=>{
+  const email=document.getElementById('authEmail').value.trim();
+  if(!email){alert('Vul je e-mailadres in.');return;}
+  document.getElementById('authHint').textContent='Versturen…';
+  const {error}=await supa.auth.signInWithOtp({email,options:{emailRedirectTo:location.href.split('#')[0]}});
+  document.getElementById('authHint').textContent=error?('Fout: '+error.message):'Check je mail en klik op de inloglink. Dit venster mag open blijven.';
+};
+// uitloggen
+document.getElementById('logout').onclick=async()=>{
+  if(supa)await supa.auth.signOut();
+  user=null;document.getElementById('whoami').textContent='';document.getElementById('logout').style.display='none';
+  setSync('');showOverlay('authOverlay');
+};
+
+boot();
+</script>
+</body>
+</html>
